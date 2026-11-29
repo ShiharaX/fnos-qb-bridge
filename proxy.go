@@ -178,7 +178,7 @@ func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case r.Method == http.MethodGet && r.URL.Path == "/" && !p.auth.authorized(r):
 			writeLoginPage(w)
 			return
-		case !p.auth.authorized(r) && requiresAuth(r):
+		case !p.auth.authorized(r) && r.URL.Path != "/api/v2/auth/login":
 			if p.debug {
 				_, err := r.Cookie("SID")
 				fmt.Printf("deny %s %s cookie=%v ua=%q\n", r.Method, r.URL.Path, err == nil, r.Header.Get("User-Agent"))
