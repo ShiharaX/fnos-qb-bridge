@@ -46,7 +46,7 @@ COMMANDS:
 GLOBAL OPTIONS:
    --bind value                address to listen on, defaults to loopback (default: "127.0.0.1")
    --user value                WebUI login user, defaults to $BRIDGE_USER (default: "admin")
-   --pass value                WebUI login password, defaults to $BRIDGE_PASS (default: "admin", empty disables the gate)
+   --pass value                WebUI login password, defaults to $BRIDGE_PASS (default: "admin")
    --debug, -d                 (default: false)
    --port value                proxy running port (default: 8080)
    --help, -h                  show help
@@ -71,7 +71,7 @@ $ BRIDGE_USER=<user> BRIDGE_PASS=<password> ./fnos-qb-bridge --bind 0.0.0.0
 - 之后所有请求带 `Cookie: SID=...` 才放行，否则 `403`；也接受 `Authorization: Bearer <BRIDGE_PASS>`；
 - `SID` 是代理自己签的随机会话 id（不是 qB 的 SID），24 小时滑动过期：每次带它请求就续期，闲置 24 小时才失效，存活会话存在内存里，重启代理即全部作废；
 - 没有任何匿名接口，`/api/v2/app/version` 这类探活也要先登录；
-- 默认账号密码都是 `admin`，用 `BRIDGE_USER` / `BRIDGE_PASS`（或 `--user` / `--pass`）覆盖；把 `BRIDGE_PASS` 设为空字符串则关闭登录校验（默认只绑回环，等于本机任意进程可进）。
+- 默认账号密码都是 `admin`，用 `BRIDGE_USER` / `BRIDGE_PASS`（或 `--user` / `--pass`）覆盖；**登录校验始终开启**，留空会回落到 `admin`，不存在“不验证”的模式。
 
 ## Configure Systemd Service
 

@@ -15,8 +15,13 @@ func proxyCmd(ctx *cli.Context) error {
 	port := ctx.Int("port")
 	user := ctx.String("user")
 	pass := ctx.String("pass")
+	// The gate is always on: empty values fall back to the documented default
+	// instead of turning the login off.
+	if user == "" {
+		user = "admin"
+	}
 	if pass == "" {
-		fmt.Println("warning: no --pass/BRIDGE_PASS set, WebUI login is open (bind to loopback!)")
+		pass = "admin"
 	}
 	proxy := NewFnosProxy(debug, port, user, pass)
 	addr := fmt.Sprintf("%s:%d", bind, port)

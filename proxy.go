@@ -31,10 +31,16 @@ type authState struct {
 const sessionTTL = 24 * time.Hour
 
 func newAuth(user, pass string) *authState {
+	if user == "" {
+		user = "admin"
+	}
+	if pass == "" {
+		pass = "admin"
+	}
 	return &authState{user: user, pass: pass, sids: map[string]time.Time{}}
 }
 
-func (a *authState) enabled() bool { return a != nil && a.pass != "" }
+func (a *authState) enabled() bool { return a != nil }
 
 func (a *authState) newSid() string {
 	buf := make([]byte, 16)
