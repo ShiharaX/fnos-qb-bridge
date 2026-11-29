@@ -8,7 +8,7 @@ fnOS 中自带了一个下载器（基于 qBittorrent 和 Aria2），但默认�
 
 - **不再有密码参数**：新版 fnOS 已把 `--webui-password` 脱敏，密码只从 `dlcenter` 内存里取，客户端登录框随便填都能进；
 - **默认只监听回环**：`--bind` 默认 `127.0.0.1`，需要给容器/局域网用时显式指定；
-- **内置登录页 + 会话**：未登录访问 `/` 只有一个自带登录页（不加载 qB 的前端资源）；`POST /api/v2/auth/login` 校验 `BRIDGE_USER`/`BRIDGE_PASS`，成功回 `Ok.` 并下发 `SID` cookie（24 小时滑动过期），之后所有请求靠这个 cookie；没带 cookie 直接 403，匿名接口一个不留；
+- **内置登录页 + 会话**：未登录访问 `/` 只有一个自带登录页（不加载 qB 的前端资源）；`POST /api/v2/auth/login` 校验 `BRIDGE_USERNAME`/`BRIDGE_PASSWORD`，成功回 `Ok.` 并下发 `SID` cookie（24 小时滑动过期），之后所有请求靠这个 cookie；没带 cookie 直接 403，匿名接口一个不留；
 - **容器开箱即用**：compose 里带齐 `pid: host`、`SYS_PTRACE`、`apparmor=unconfined`；
 - 内存里同时存在多代密码时逐个试登录，并缓存 60 秒，下载中心重启后自动恢复。
 
@@ -45,8 +45,8 @@ COMMANDS:
 
 GLOBAL OPTIONS:
    --bind value                address to listen on, defaults to loopback (default: "127.0.0.1")
-   --user value                WebUI login user, defaults to $BRIDGE_USER (default: "admin")
-   --pass value                WebUI login password, defaults to $BRIDGE_PASS (default: "admin")
+   --username value            WebUI login user, defaults to $BRIDGE_USERNAME (default: "admin")
+   --password value            WebUI login password, defaults to $BRIDGE_PASSWORD (default: "admin")
    --debug, -d                 (default: false)
    --port value                proxy running port (default: 8080)
    --help, -h                  show help
@@ -64,14 +64,14 @@ proxy running on 127.0.0.1:8080
 代理按 qBittorrent WebUI 的方式做登录：
 
 ```bash
-$ BRIDGE_USER=<user> BRIDGE_PASS=<password> ./fnos-qb-bridge --bind 0.0.0.0
+$ BRIDGE_USERNAME=<user> BRIDGE_PASSWORD=<password> ./fnos-qb-bridge --bind 0.0.0.0
 ```
 
 - `POST /api/v2/auth/login` 校验用户名/密码，成功回 `Ok.` 并设置 `SID` cookie，失败回 `Fails.`；
-- 之后所有请求带 `Cookie: SID=...` 才放行，否则 `403`；也接受 `Authorization: Bearer <BRIDGE_PASS>`；
+- 之后所有请求带 `Cookie: SID=...` 才放行，否则 `403`；也接受 `Authorization: Bearer <BRIDGE_PASSWORD>`；
 - `SID` 是代理自己签的随机会话 id（不是 qB 的 SID），24 小时滑动过期：每次带它请求就续期，闲置 24 小时才失效，存活会话存在内存里，重启代理即全部作废；
 - 没有任何匿名接口，`/api/v2/app/version` 这类探活也要先登录；
-- 默认账号密码都是 `admin`，用 `BRIDGE_USER` / `BRIDGE_PASS`（或 `--user` / `--pass`）覆盖；**登录校验始终开启**，留空会回落到 `admin`，不存在“不验证”的模式。
+- 默认账号密码都是 `admin`，用 `BRIDGE_USERNAME` / `BRIDGE_PASSWORD`（或 `--username` / `--password`）覆盖；**登录校验始终开启**，留空会回落到 `admin`，不存在“不验证”的模式。
 
 ## Configure Systemd Service
 

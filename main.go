@@ -13,8 +13,8 @@ func proxyCmd(ctx *cli.Context) error {
 	debug := ctx.Bool("debug")
 	bind := ctx.String("bind")
 	port := ctx.Int("port")
-	user := ctx.String("user")
-	pass := ctx.String("pass")
+	user := ctx.String("username")
+	pass := ctx.String("password")
 	// The gate is always on: empty values fall back to the documented default
 	// instead of turning the login off.
 	if user == "" {
@@ -50,16 +50,18 @@ func main() {
 				Value:   false,
 			},
 			&cli.StringFlag{
-				Name:    "user",
-				Usage:   "WebUI login user, defaults to $BRIDGE_USER",
+				Name:    "username",
+				Aliases: []string{"user"},
+				Usage:   "WebUI login user, defaults to $BRIDGE_USERNAME",
 				Value:   "admin",
-				EnvVars: []string{"BRIDGE_USER"},
+				EnvVars: []string{"BRIDGE_USERNAME", "BRIDGE_USER"},
 			},
 			&cli.StringFlag{
-				Name:    "pass",
-				Usage:   "WebUI login password, defaults to $BRIDGE_PASS, empty disables the login gate",
+				Name:    "password",
+				Aliases: []string{"pass"},
+				Usage:   "WebUI login password, defaults to $BRIDGE_PASSWORD, empty falls back to admin",
 				Value:   "admin",
-				EnvVars: []string{"BRIDGE_PASS"},
+				EnvVars: []string{"BRIDGE_PASSWORD", "BRIDGE_PASS"},
 			},
 			&cli.IntFlag{
 				Name:  "port",
