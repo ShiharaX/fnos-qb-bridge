@@ -18,6 +18,11 @@ import (
 // real value only lives in the memory of the download center process.
 const maskedPassword = "********"
 
+// The download center keeps its own qBittorrent session cookie, which is a lot
+// more stable than the password: the password only exists for the duration of a
+// login request, while the session survives until qBittorrent restarts.
+var sidRe = regexp.MustCompile(`SID=([A-Za-z0-9%+/_-]{16,64})`)
+
 // passwordTTL bounds how long a scanned password is trusted before the process
 // memory is scanned again.
 const passwordTTL = 60 * time.Second
@@ -86,6 +91,12 @@ func (q *Qbit) refresh() error {
 	q.uds = uds
 
 	candidates := passwordCandidates(cmdline)
+	// QBT_PASSWORD lets the operator bypass the memory scan when the download
+	// center has not materialised a password yet (for example right after it was
+	// restarted, before anyone opened the download centre UI).
+	if env := os.Getenv("QBT_PASSWORD"); env != "" {
+		candidates = append([]string{env}, candidates...)
+	}
 	if len(candidates) == 0 {
 		return fmt.Errorf("no webui password found: the process arguments are masked and the download center memory scan returned nothing")
 	}
@@ -127,6 +138,103 @@ func (q *Qbit) refresh() error {
 	q.lastGood = got
 	q.refreshedAt = time.Now()
 	return nil
+}
+
+// sessionsFromDownloadCenter returns the qBittorrent session cookies that the
+// download center is already using. Reusing them is more reliable than guessing
+// the password: the password only exists while a login request is in flight,
+// while dlcenter keeps its own session around for as long as it is valid.
+func sessionsFromDownloadCenter() []string {
+	pid, err := findDownloadCenterProcess()
+	if err != nil {
+		return nil
+	}
+
+	maps, err := os.ReadFile(fmt.Sprintf("/proc/%d/maps", pid))
+	if err != nil {
+		return nil
+	}
+	f, err := os.Open(fmt.Sprintf("/proc/%d/mem", pid))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+
+	seen := make(map[string]bool)
+	var out []string
+	buf := make([]byte, 1<<20)
+
+	for _, line := range strings.Split(string(maps), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || !strings.Contains(fields[1], "r") {
+			continue
+		}
+		parts := strings.SplitN(fields[0], "-", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		start, err1 := strconv.ParseUint(parts[0], 16, 64)
+		end, err2 := strconv.ParseUint(parts[1], 16, 64)
+		if err1 != nil || err2 != nil || end <= start || end-start > 64<<20 {
+			continue
+		}
+		remaining := end - start
+		offset := start
+		for remaining > 0 {
+			size := uint64(len(buf))
+			if remaining < size {
+				size = remaining
+			}
+			n, err := f.ReadAt(buf[:size], int64(offset))
+			if n <= 0 || err != nil {
+				break
+			}
+			for _, m := range sidRe.FindAllSubmatch(buf[:n], -1) {
+				value := string(m[1])
+				if !seen[value] {
+					seen[value] = true
+					out = append(out, value)
+				}
+			}
+			offset += uint64(n)
+			remaining -= uint64(n)
+		}
+	}
+	return out
+}
+
+func pickWorkingSession(uds string, candidates []string) string {
+	for _, sid := range candidates {
+		if checkSession(uds, sid) {
+			return sid
+		}
+	}
+	return ""
+}
+
+func checkSession(uds string, sid string) bool {
+	dialer := &net.Dialer{Timeout: 3 * time.Second}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "unix", uds)
+		},
+	}
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, "http://unix/api/v2/app/version", nil)
+	if err != nil {
+		return false
+	}
+	req.Host = "localhost"
+	req.AddCookie(&http.Cookie{Name: "SID", Value: sid})
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 // passwordCandidates collects every plausible password, preferring the command

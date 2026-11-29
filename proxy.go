@@ -144,6 +144,10 @@ func (p *FnosProxy) debugf(format string, args ...any) {
 	}
 }
 
+func (p *FnosProxy) setSid(sid string) {
+	p.sid = sid
+}
+
 func (p *FnosProxy) getSid() string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -275,6 +279,15 @@ func (p *FnosProxy) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *FnosProxy) reloadSid() error {
+	// Prefer a session the download center already authenticated: it avoids a
+	// login attempt (and the failed-login ban that comes with guessing).
+	if uds, err := p.qb.GetUds(); err == nil {
+		if sid := pickWorkingSession(uds, sessionsFromDownloadCenter()); sid != "" {
+			p.setSid(sid)
+			return nil
+		}
+	}
+
 	data := url.Values{}
 	data.Set("username", "admin")
 	if password, err := p.qb.GetPassword(); err != nil {
