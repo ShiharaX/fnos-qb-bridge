@@ -8,7 +8,7 @@ fnOS 中自带了一个下载器（基于 qBittorrent 和 Aria2），但默认�
 
 - **不再有密码参数**：新版 fnOS 已把 `--webui-password` 脱敏，密码只从 `dlcenter` 内存里取，客户端登录框随便填都能进；
 - **默认只监听回环**：`--bind` 默认 `127.0.0.1`，需要给容器/局域网用时显式指定；
-- **登录验证照 WebUI 来**：`POST /api/v2/auth/login` 校验 `BRIDGE_USER`/`BRIDGE_PASS`，成功回 `Ok.` 并下发 `SID` cookie（24 小时滑动过期），之后所有请求靠这个 cookie；没带 cookie 直接 403，匿名接口一个不留；
+- **内置登录页 + 会话**：未登录访问 `/` 只有一个自带登录页（不加载 qB 的前端资源）；`POST /api/v2/auth/login` 校验 `BRIDGE_USER`/`BRIDGE_PASS`，成功回 `Ok.` 并下发 `SID` cookie（24 小时滑动过期），之后所有请求靠这个 cookie；没带 cookie 直接 403，匿名接口一个不留；
 - **容器开箱即用**：compose 里带齐 `pid: host`、`SYS_PTRACE`、`apparmor=unconfined`；
 - 内存里同时存在多代密码时逐个试登录，并缓存 60 秒，下载中心重启后自动恢复。
 

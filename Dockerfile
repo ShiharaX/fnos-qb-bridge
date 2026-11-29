@@ -14,7 +14,7 @@ RUN chmod +x fnos-qb-bridge
 FROM alpine:latest
 
 ENV LANG=C.UTF-8 \
-    PORT=8086 \
+    PORT=8080 \
     BIND=0.0.0.0
 
 WORKDIR /app

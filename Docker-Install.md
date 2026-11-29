@@ -44,8 +44,8 @@ docker run -d \
   --pid host \
   --cap-add SYS_PTRACE \
   --security-opt apparmor=unconfined \
-  -e PORT=8086 \
-  -p 7777:8086 \
+  -e PORT=8080 \
+  -p 8080:8080 \
   -v /home:/home:ro \
   -v /usr/trim/var/downloadcenter:/usr/trim/var/downloadcenter:ro \
   ghcr.io/xxxuuu/fnos-qb-bridge:latest
@@ -59,18 +59,18 @@ docker run -d \
 | `--cap-add SYS_PTRACE` / `--security-opt apparmor=unconfined` | 读取 `dlcenter` 内存取密码，见[部署要求](#部署要求) |
 | `-v /home:/home:ro` | 只读挂载旧版 fnOS 的 UDS 所在目录 |
 | `-v /usr/trim/var/downloadcenter:/usr/trim/var/downloadcenter:ro` | 只读挂载较新版本 fnOS 的 UDS 所在目录 |
-| `-e PORT=8086` | 见[配置说明](#配置说明) |
-| `-p 7777:8086` | 端口映射（宿主机:容器），见[配置说明](#配置说明) |
+| `-e PORT=8080` | 见[配置说明](#配置说明) |
+| `-p 8080:8080` | 端口映射（宿主机:容器），见[配置说明](#配置说明) |
 | `ghcr.io/xxxuuu/fnos-qb-bridge:latest` | 镜像地址与标签，可改为 `v1.0.0` 等固定版本 |
 
 ## 配置说明
 
 | 配置项 | 对应参数 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| 容器内监听端口 | 环境变量 `PORT` | `8086` | 一般无需修改 |
+| 容器内监听端口 | 环境变量 `PORT` | `8080` | 一般无需修改 |
 | 宿主机端口 | 端口映射左侧 | `7777` | 修改后访问 `http://{host}:{端口}` |
 
-Compose 部署时按需修改 YAML 中的 `'127.0.0.1:8080:8086'` 端口映射即可。代理不提供密码配置，始终从 `dlcenter` 内存读取当前 WebUI 密码。
+Compose 部署时按需修改 YAML 中的 `'127.0.0.1:8080:8080'` 端口映射即可。代理不提供密码配置，始终从 `dlcenter` 内存读取当前 WebUI 密码。
 
 ## 验证与排查
 
