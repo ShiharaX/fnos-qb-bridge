@@ -14,9 +14,10 @@ RUN chmod +x fnos-qb-bridge
 FROM alpine:latest
 
 ENV LANG=C.UTF-8 \
-    PORT=8086
+    PORT=8086 \
+    BIND=0.0.0.0
 
 WORKDIR /app
 COPY --from=builder /app/fnos-qb-bridge /usr/local/bin/fnos-qb-bridge
 
-ENTRYPOINT ["sh", "-c", "exec fnos-qb-bridge --port \"$PORT\" \"$@\"", "--"]
+ENTRYPOINT ["sh", "-c", "exec fnos-qb-bridge --bind \"$BIND\" --port \"$PORT\" \"$@\"", "--"]
