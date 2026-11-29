@@ -6,6 +6,15 @@ fnOS 中自带了一个下载器（基于 qBittorrent 和 Aria2），但默认�
 
 该项目是一个简单的代理，能绕过这些限制，提供在外部访问 fnOS 的 qBittorrent 的能力同时不影响 fnOS 自身的下载器运行
 
+## 新版 fnOS 的密码脱敏
+
+较新的 fnOS 会把下载器启动参数里的 `--webui-password` 替换成 `********`，从命令行已经拿不到真实密码。本项目改为从 `dlcenter` 进程内存里的登录请求体中提取当前密码；内存里同时存在历史密码时，会逐个尝试并缓存 60 秒，下载中心重启换了密码后能自动恢复。
+
+带来的要求：
+
+- 需要 **root**（容器里则是 `--pid host` + `SYS_PTRACE` + `apparmor=unconfined`，见 [Docker 部署说明](./Docker-Install.md)）；
+- 因此不再提供密码配置项：代理始终从内存取当前密码，客户端登录时填任意用户名/密码都能通过（登录请求会被替换成真实凭据）。
+
 ## Get Started
 
 ### Manual Install
@@ -29,13 +38,12 @@ COMMANDS:
    help, h  Shows a list of commands or help for one command
 
 GLOBAL OPTIONS:
-   --password value, -p value  if not set, qBittorrent will login automatically
    --debug, -d                 (default: false)
    --port value                proxy running port (default: 8080)
    --help, -h                  show help
 ```
 
-运行后，访问 `http://{host}:8080` 即可进入 qBittorrent WebUI。默认情况会自动登录，如果通过 `--password` 指定了密码，则只有该密码可访问；`--port` 修改运行端口
+运行后，访问 `http://{host}:8080` 即可进入 qBittorrent WebUI，无需输入正确密码（登录请求会被替换成从 dlcenter 内存里取到的真实凭据）；`--port` 修改运行端口
 
 ```bash
 $ ./fnos-qb-proxy

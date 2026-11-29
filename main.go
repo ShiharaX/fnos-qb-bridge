@@ -12,8 +12,7 @@ import (
 func proxyCmd(ctx *cli.Context) error {
 	debug := ctx.Bool("debug")
 	port := ctx.Int("port")
-	expectedPassword := ctx.String("password")
-	proxy := NewFnosProxy(debug, expectedPassword, port)
+	proxy := NewFnosProxy(debug, port)
 	fmt.Printf("proxy running on port %d\n", port)
 	err := http.ListenAndServe(fmt.Sprintf(":%d", port), proxy)
 	if err != nil {
@@ -28,12 +27,6 @@ func main() {
 		Usage:  "fnos-qb-proxy is a proxy for qBittorrent in fnOS",
 		Action: proxyCmd,
 		Flags: []cli.Flag{
-			&cli.StringFlag{
-				Name:    "password",
-				Aliases: []string{"p"},
-				Usage:   "if not set, qBittorrent will login automatically",
-				Value:   "",
-			},
 			&cli.BoolFlag{
 				Name:    "debug",
 				Aliases: []string{"d"},

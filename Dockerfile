@@ -14,10 +14,9 @@ RUN chmod +x fnos-qb-proxy
 FROM alpine:latest
 
 ENV LANG=C.UTF-8 \
-    PORT=8086 \
-    PASSWORD="fnosnb"
+    PORT=8086
 
 WORKDIR /app
 COPY --from=builder /app/fnos-qb-proxy /usr/local/bin/fnos-qb-proxy
 
-ENTRYPOINT ["sh", "-c", "exec fnos-qb-proxy --password \"$PASSWORD\" --port \"$PORT\" \"$@\"", "--"]
+ENTRYPOINT ["sh", "-c", "exec fnos-qb-proxy --port \"$PORT\" \"$@\"", "--"]

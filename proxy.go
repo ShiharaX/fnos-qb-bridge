@@ -16,14 +16,13 @@ import (
 
 type FnosProxy struct {
 	*httputil.ReverseProxy
-	debug            bool
-	expectedPassword string
-	sid              string
-	port             int
-	qb               *Qbit
+	debug bool
+	sid   string
+	port  int
+	qb    *Qbit
 }
 
-func NewFnosProxy(debug bool, expectedPassword string, port int) *FnosProxy {
+func NewFnosProxy(debug bool, port int) *FnosProxy {
 	qb := NewQbit()
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -35,10 +34,9 @@ func NewFnosProxy(debug bool, expectedPassword string, port int) *FnosProxy {
 		},
 	}
 	p := &FnosProxy{
-		debug:            debug,
-		expectedPassword: expectedPassword,
-		port:             port,
-		qb:               qb,
+		debug: debug,
+		port:  port,
+		qb:    qb,
 	}
 
 	p.ReverseProxy = &httputil.ReverseProxy{
@@ -77,14 +75,7 @@ func (p *FnosProxy) debugf(format string, args ...any) {
 	}
 }
 
-func (p *FnosProxy) autoAuth() bool {
-	return p.expectedPassword == ""
-}
-
 func (p *FnosProxy) updateSid(resp *http.Response) error {
-	if !p.autoAuth() {
-		return nil
-	}
 	for _, cookie := range resp.Cookies() {
 		if cookie.Name == "SID" {
 			p.sid = cookie.Value
@@ -96,10 +87,6 @@ func (p *FnosProxy) updateSid(resp *http.Response) error {
 }
 
 func (p *FnosProxy) reloadSid() error {
-	if !p.autoAuth() {
-		return nil
-	}
-
 	data := url.Values{}
 	data.Set("username", "admin")
 	if password, err := p.qb.GetPassword(); err != nil {
@@ -125,23 +112,9 @@ func (p *FnosProxy) reloadSid() error {
 func (p *FnosProxy) handlAuth(r *httputil.ProxyRequest) {
 	if strings.Contains(r.In.URL.Path, "/api/v2/auth/login") {
 		// update the login request body with correct password
-		body, _ := io.ReadAll(r.In.Body)
-		r.In.ParseForm()
+		io.Copy(io.Discard, r.In.Body)
 		outPassword, _ := p.qb.GetPassword()
-		if !p.autoAuth() {
-			parts := strings.Split(string(body), "&")
-			p.debugf("parts: %v\n", parts)
-			for _, part := range parts {
-				if after, ok := strings.CutPrefix(part, "password="); ok {
-					inputPassword := after
-					if inputPassword != p.expectedPassword {
-						outPassword = ""
-						break
-					}
-				}
-			}
-		}
-		body = fmt.Appendf(nil, "username=admin&password=%s", outPassword)
+		body := fmt.Appendf(nil, "username=admin&password=%s", outPassword)
 		r.Out.Header.Set("Content-Length", fmt.Sprintf("%d", len(body)))
 		r.Out.ContentLength = int64(len(body))
 		r.Out.Body = io.NopCloser(bytes.NewBuffer(body))
@@ -172,9 +145,6 @@ func (p *FnosProxy) Rewrite(r *httputil.ProxyRequest) {
 }
 
 func (p *FnosProxy) ModifyResponse(resp *http.Response) error {
-	if !p.autoAuth() {
-		return nil
-	}
 	// update SID from response cookies
 	p.updateSid(resp)
 

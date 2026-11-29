@@ -3,10 +3,19 @@ services:
     image: ghcr.io/xxxuuu/fnos-qb-proxy:latest
     container_name: fnOS-qBit-Proxy
     pid: 'host'
+    # 新版 fnOS 会把 --webui-password 脱敏成 ********，真实密码只存在于
+    # dlcenter 进程内存里，需要 SYS_PTRACE 才能读取 /proc/<pid>/mem。
+    cap_add:
+      - SYS_PTRACE
+    # 开启 AppArmor 的系统（Ubuntu、飞牛等）默认的 docker-default 策略会拒绝
+    # ptrace 读取其他进程内存，必须关闭该策略，否则容器日志里只会看到
+    # "apparmor=\"DENIED\" operation=\"ptrace\""。
+    security_opt:
+      - apparmor=unconfined
     network_mode: 'bridge'
-    environment:
-      - PASSWORD=fnosnb
     ports:
+      # 给 MoviePilot 等容器使用时改成 '172.20.0.1:8086:8086'（宿主机 docker 网桥网关），
+      # 容器内的 127.0.0.1 指向它自己，连不到宿主机。
       - '7777:8086'
     volumes:
       - /home:/home:ro
