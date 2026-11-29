@@ -339,6 +339,8 @@ func (p *FnosProxy) ModifyResponse(resp *http.Response) error {
 
 	contentType := resp.Header.Get("Content-Type")
 	isHtml := strings.Contains(contentType, "text/html")
+	p.debugf("modify %s status=%d ct=%q aes=%q\n", resp.Request.URL.Path, resp.StatusCode, contentType,
+		strings.Join(resp.Header.Values("Accept-Encoding"), ","))
 
 	// for any non-HTML response with 403 status, reload SID
 	if resp.StatusCode == http.StatusForbidden && !isHtml {
@@ -349,8 +351,20 @@ func (p *FnosProxy) ModifyResponse(resp *http.Response) error {
 	if resp.Request.URL.Path == "/" && isHtml {
 		return p.handleHtmlIndex(resp)
 	}
+
 	return nil
 }
+
+const sessionGuard = `<script>(function(){
+function back(){if(location.pathname!=='/'){location.replace('/');return;}location.reload();}
+var of=window.fetch;
+if(of)window.fetch=function(input,init){var u=(typeof input==='string')?input:(input&&input.url)||'';
+return of.apply(this,arguments).then(function(r){if(r.status===403&&u.indexOf('/api/')>=0)back();return r;});};
+var os=XMLHttpRequest.prototype.send;
+XMLHttpRequest.prototype.send=function(){var x=this;
+x.addEventListener('load',function(){if(x.status===403&&(x.responseURL||'').indexOf('/api/')>=0)back();});
+return os.apply(this,arguments);};
+})();</script>`
 
 func (p *FnosProxy) handleHtmlIndex(resp *http.Response) error {
 	body, err := readBody(resp)
@@ -358,7 +372,14 @@ func (p *FnosProxy) handleHtmlIndex(resp *http.Response) error {
 		return fmt.Errorf("read response body: %w", err)
 	}
 	if !hasLoginForm(body) {
-		restoreBody(resp, body)
+		// Normal page: add the 403 guard so an expired session reloads itself
+		// instead of leaving a stale UI on screen.
+		out := strings.Replace(string(body), "</body>", sessionGuard+"</body>", 1)
+		if out == string(body) {
+			out = string(body) + sessionGuard
+		}
+		restoreBody(resp, []byte(out))
+		p.debugf("session guard injected: %d -> %d bytes\n", len(body), len(out))
 		return nil
 	}
 
