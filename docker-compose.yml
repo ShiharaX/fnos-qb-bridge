@@ -22,5 +22,4 @@ services:
       # 容器内的 127.0.0.1 指向它自己，连不到宿主机。
       - '127.0.0.1:8080:8080'
     volumes:
-      - /home:/home:ro
       - /usr/trim/var/downloadcenter:/usr/trim/var/downloadcenter:ro

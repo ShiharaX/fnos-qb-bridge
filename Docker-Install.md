@@ -16,14 +16,7 @@
 
 - **`--pid host`**：使用宿主机 PID namespace。代理通过 `/proc` 找到 fnOS 的 qBittorrent 进程，并从其命令行中解析 UDS 路径。
 - **`cap_add: [SYS_PTRACE]` + `security_opt: [apparmor=unconfined]`**：新版 fnOS 把 `--webui-password` 脱敏成 `********`，真实密码只存在于 `dlcenter` 进程内存里，代理需要读取 `/proc/<pid>/mem`。开启 AppArmor 的系统（Ubuntu、飞牛等）默认策略 `docker-default` 会拒绝 ptrace，日志中会出现 `apparmor="DENIED" operation="ptrace"`，必须关闭该策略。
-- **只读挂载 UDS 所在目录**：qBittorrent 的 WebUI 通过 Unix socket（`qbt.sock`）提供，该 socket 必须在容器内以与宿主机相同的绝对路径可访问。其位置随 fnOS 版本有所不同：
-
-  | fnOS 版本 | UDS 所在目录 |
-  | --------- | ------------------------------ |
-  | 旧版本 | `/home`                        |
-  | 较新版本 | `/usr/trim/var/downloadcenter` |
-
-  为兼容不同版本的 fnOS，两个目录都需要挂载。
+- **只读挂载 UDS 所在目录**：qBittorrent 的 WebUI 通过 Unix socket（`qbt.sock`）提供，代理会从 `trim-qbittorrent-nox` 的命令行里解析出 `--webui-sock-path`，所以容器内必须能以**同样的绝对路径**访问到它。当前 fnOS 的路径是 `/usr/trim/var/downloadcenter/...`，只需挂载这一个目录；如果你在更老的 fnOS（UDS 在 `/home` 下）上使用，再额外挂载 `/home:/home:ro` 即可。
 
 ## 方式 A：Docker Compose + WebUI（推荐）
 
@@ -46,7 +39,6 @@ docker run -d \
   --security-opt apparmor=unconfined \
   -e PORT=8080 \
   -p 8080:8080 \
-  -v /home:/home:ro \
   -v /usr/trim/var/downloadcenter:/usr/trim/var/downloadcenter:ro \
   ghcr.io/xxxuuu/fnos-qb-bridge:latest
 ```
@@ -57,7 +49,6 @@ docker run -d \
 | `--name fnos-qb-bridge` | 容器名称 |
 | `--pid host` | 见[部署要求](#部署要求) |
 | `--cap-add SYS_PTRACE` / `--security-opt apparmor=unconfined` | 读取 `dlcenter` 内存取密码，见[部署要求](#部署要求) |
-| `-v /home:/home:ro` | 只读挂载旧版 fnOS 的 UDS 所在目录 |
 | `-v /usr/trim/var/downloadcenter:/usr/trim/var/downloadcenter:ro` | 只读挂载较新版本 fnOS 的 UDS 所在目录 |
 | `-e PORT=8080` | 见[配置说明](#配置说明) |
 | `-p 8080:8080` | 端口映射（宿主机:容器），见[配置说明](#配置说明) |
