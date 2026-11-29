@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -12,17 +15,70 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 )
+
+// authState holds the optional client-facing credentials.
+// When pass is empty the proxy stays open (loopback-only deployments).
+type authState struct {
+	mu   sync.RWMutex
+	user string
+	pass string
+	sids map[string]time.Time
+}
+
+const sessionTTL = 7 * 24 * time.Hour
+
+func newAuth(user, pass string) *authState {
+	return &authState{user: user, pass: pass, sids: map[string]time.Time{}}
+}
+
+func (a *authState) enabled() bool { return a != nil && a.pass != "" }
+
+func (a *authState) newSid() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("sid-%d", time.Now().UnixNano())
+	}
+	sid := hex.EncodeToString(buf)
+	a.mu.Lock()
+	a.sids[sid] = time.Now().Add(sessionTTL)
+	a.mu.Unlock()
+	return sid
+}
+
+func (a *authState) validSid(sid string) bool {
+	a.mu.RLock()
+	exp, ok := a.sids[sid]
+	a.mu.RUnlock()
+	return ok && time.Now().Before(exp)
+}
+
+func (a *authState) authorized(r *http.Request) bool {
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		if subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(h, "Bearer ")), []byte(a.pass)) == 1 {
+			return true
+		}
+	}
+	if c, err := r.Cookie("SID"); err == nil && a.validSid(c.Value) {
+		return true
+	}
+	return false
+}
 
 type FnosProxy struct {
 	*httputil.ReverseProxy
 	debug bool
-	sid   string
 	port  int
 	qb    *Qbit
+	auth  *authState
+
+	mu  sync.RWMutex
+	sid string
 }
 
-func NewFnosProxy(debug bool, port int) *FnosProxy {
+func NewFnosProxy(debug bool, port int, user, pass string) *FnosProxy {
 	qb := NewQbit()
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -37,6 +93,7 @@ func NewFnosProxy(debug bool, port int) *FnosProxy {
 		debug: debug,
 		port:  port,
 		qb:    qb,
+		auth:  newAuth(user, pass),
 	}
 
 	p.ReverseProxy = &httputil.ReverseProxy{
@@ -75,15 +132,77 @@ func (p *FnosProxy) debugf(format string, args ...any) {
 	}
 }
 
+func (p *FnosProxy) getSid() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.sid
+}
+
 func (p *FnosProxy) updateSid(resp *http.Response) error {
 	for _, cookie := range resp.Cookies() {
 		if cookie.Name == "SID" {
+			p.mu.Lock()
 			p.sid = cookie.Value
-			p.debugf("updated sid: %s\n", p.sid)
+			p.mu.Unlock()
+			p.debugf("updated sid: %s\n", cookie.Value)
 			return nil
 		}
 	}
 	return fmt.Errorf("no SID cookie found")
+}
+
+// ensureSid logs in to the real qBittorrent when we do not have a session yet.
+func (p *FnosProxy) ensureSid() error {
+	if p.getSid() != "" {
+		return nil
+	}
+	return p.reloadSid()
+}
+
+// ServeHTTP gates the proxy behind the optional client credentials.
+func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p.auth.enabled() {
+		switch {
+		case r.URL.Path == "/api/v2/auth/login" && r.Method == http.MethodPost:
+			p.handleLogin(w, r)
+			return
+		case r.URL.Path == "/api/v2/auth/logout":
+			w.WriteHeader(http.StatusOK)
+			return
+		case openPath(r.URL.Path):
+			// health checks are readable without credentials
+		case !p.auth.authorized(r):
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+	}
+	if err := p.ensureSid(); err != nil {
+		p.debugf("ensure sid: %v\n", err)
+	}
+	p.ReverseProxy.ServeHTTP(w, r)
+}
+
+func openPath(path string) bool {
+	switch path {
+	case "/api/v2/app/version", "/api/v2/app/webapiVersion", "/api/v2/app/buildInfo", "/api/v2/transfer/info":
+		return true
+	}
+	return false
+}
+
+func (p *FnosProxy) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		fmt.Fprint(w, "Fails.")
+		return
+	}
+	userOK := subtle.ConstantTimeCompare([]byte(r.FormValue("username")), []byte(p.auth.user)) == 1
+	passOK := subtle.ConstantTimeCompare([]byte(r.FormValue("password")), []byte(p.auth.pass)) == 1
+	if !userOK || !passOK {
+		fmt.Fprint(w, "Fails.")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: "SID", Value: p.auth.newSid(), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	fmt.Fprint(w, "Ok.")
 }
 
 func (p *FnosProxy) reloadSid() error {
@@ -135,10 +254,11 @@ func (p *FnosProxy) Rewrite(r *httputil.ProxyRequest) {
 	r.Out.Host = "unix"
 	r.Out.Header.Del("Referer")
 	r.Out.Header.Del("Origin")
-	if p.sid != "" {
+	if sid := p.getSid(); sid != "" {
+		r.Out.Header.Del("Cookie")
 		r.Out.AddCookie(&http.Cookie{
 			Name:  "SID",
-			Value: p.sid,
+			Value: sid,
 		})
 	}
 	p.handlAuth(r)
@@ -183,7 +303,7 @@ func (p *FnosProxy) handleHtmlIndex(resp *http.Response) error {
 	newResp, err := p.fetch(resp.Request.Method, resp.Request.URL.Path, nil, func(req *http.Request) {
 		req.AddCookie(&http.Cookie{
 			Name:  "SID",
-			Value: p.sid,
+			Value: p.getSid(),
 		})
 	})
 	if err != nil {

@@ -13,7 +13,12 @@ func proxyCmd(ctx *cli.Context) error {
 	debug := ctx.Bool("debug")
 	bind := ctx.String("bind")
 	port := ctx.Int("port")
-	proxy := NewFnosProxy(debug, port)
+	user := ctx.String("user")
+	pass := ctx.String("pass")
+	if pass == "" {
+		fmt.Println("warning: no --pass/BRIDGE_PASS set, WebUI login is open (bind to loopback!)")
+	}
+	proxy := NewFnosProxy(debug, port, user, pass)
 	addr := fmt.Sprintf("%s:%d", bind, port)
 	fmt.Printf("proxy running on %s\n", addr)
 	err := http.ListenAndServe(addr, proxy)
@@ -38,6 +43,18 @@ func main() {
 				Name:    "debug",
 				Aliases: []string{"d"},
 				Value:   false,
+			},
+			&cli.StringFlag{
+				Name:    "user",
+				Usage:   "WebUI login user, defaults to $BRIDGE_USER",
+				Value:   "moviepilot",
+				EnvVars: []string{"BRIDGE_USER"},
+			},
+			&cli.StringFlag{
+				Name:    "pass",
+				Usage:   "WebUI login password, empty disables the login gate",
+				Value:   "",
+				EnvVars: []string{"BRIDGE_PASS"},
 			},
 			&cli.IntFlag{
 				Name:  "port",

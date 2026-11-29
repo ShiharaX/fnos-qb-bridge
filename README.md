@@ -8,6 +8,7 @@ fnOS 中自带了一个下载器（基于 qBittorrent 和 Aria2），但默认�
 
 - **不再有密码参数**：新版 fnOS 已把 `--webui-password` 脱敏，密码只从 `dlcenter` 内存里取，客户端登录框随便填都能进；
 - **默认只监听回环**：`--bind` 默认 `127.0.0.1`，需要给容器/局域网用时显式指定；
+- **登录验证照 WebUI 来**：`POST /api/v2/auth/login` 校验 `BRIDGE_USER`/`BRIDGE_PASS`，成功回 `Ok.` 并下发 `SID` cookie，之后所有请求靠这个 cookie；没带 cookie 直接 403（和 qBittorrent WebUI 的表现一致）；
 - **容器开箱即用**：compose 里带齐 `pid: host`、`SYS_PTRACE`、`apparmor=unconfined`；
 - 内存里同时存在多代密码时逐个试登录，并缓存 60 秒，下载中心重启后自动恢复。
 
@@ -44,6 +45,8 @@ COMMANDS:
 
 GLOBAL OPTIONS:
    --bind value                address to listen on, defaults to loopback (default: "127.0.0.1")
+   --user value                WebUI login user, defaults to $BRIDGE_USER (default: "moviepilot")
+   --pass value                WebUI login password, empty disables the login gate ($BRIDGE_PASS)
    --debug, -d                 (default: false)
    --port value                proxy running port (default: 8080)
    --help, -h                  show help
@@ -56,7 +59,20 @@ $ ./fnos-qb-bridge
 proxy running on 127.0.0.1:8080
 ```
 
-### Configure Systemd Service
+### Authentication
+
+代理按 qBittorrent WebUI 的方式做登录：
+
+```bash
+$ BRIDGE_USER=moviepilot BRIDGE_PASS=secret123 ./fnos-qb-bridge --bind 0.0.0.0
+```
+
+- `POST /api/v2/auth/login` 校验用户名/密码，成功回 `Ok.` 并设置 `SID` cookie，失败回 `Fails.`；
+- 之后所有请求带 `Cookie: SID=...` 才放行，否则 `403`；也接受 `Authorization: Bearer <BRIDGE_PASS>`；
+- `/api/v2/app/version`、`/api/v2/app/webapiVersion`、`/api/v2/app/buildInfo`、`/api/v2/transfer/info` 保持匿名可读（探活用）；
+- 不设 `BRIDGE_PASS` 时登录校验关闭（默认只绑回环，等于本机任意进程可进）。
+
+## Configure Systemd Service
 
 上面的命令会一直在前台运行，可以使用 Systemd 配置成 daemon 在后台自动运行
 
