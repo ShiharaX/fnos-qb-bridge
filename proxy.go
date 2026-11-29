@@ -173,7 +173,7 @@ func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.handleLogin(w, r)
 			return
 		case r.URL.Path == "/api/v2/auth/logout":
-			w.WriteHeader(http.StatusOK)
+			p.handleLogout(w, r)
 			return
 		case !p.auth.authorized(r) && requiresAuth(r):
 			w.WriteHeader(http.StatusForbidden)
@@ -193,6 +193,18 @@ func requiresAuth(r *http.Request) bool {
 		return true
 	}
 	return strings.HasPrefix(r.URL.Path, "/api/")
+}
+
+// handleLogout drops the server-side session and expires the cookie, otherwise
+// the WebUI "注销" would leave a valid SID in the browser.
+func (p *FnosProxy) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie("SID"); err == nil {
+		p.auth.mu.Lock()
+		delete(p.auth.sids, c.Value)
+		p.auth.mu.Unlock()
+	}
+	http.SetCookie(w, &http.Cookie{Name: "SID", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	w.WriteHeader(http.StatusOK)
 }
 
 func (p *FnosProxy) handleLogin(w http.ResponseWriter, r *http.Request) {
