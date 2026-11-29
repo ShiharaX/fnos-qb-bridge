@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
-	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -87,8 +86,9 @@ type FnosProxy struct {
 	auth  *authState
 
 	mu  sync.RWMutex
-	sid   string
-	sidMu sync.Mutex
+	sid        string
+	sidMu      sync.Mutex
+	sidBackoff time.Time
 }
 
 func NewFnosProxy(debug bool, port int, user, pass string) *FnosProxy {
@@ -288,51 +288,31 @@ func (p *FnosProxy) handleLogin(w http.ResponseWriter, r *http.Request) {
 func (p *FnosProxy) reloadSid() error {
 	p.sidMu.Lock()
 	defer p.sidMu.Unlock()
-	return p.reloadSidLocked()
-}
-
-func (p *FnosProxy) reloadSidLocked() error {
-	// Prefer a session the download center already authenticated: it avoids a
-	// login attempt (and the failed-login ban that comes with guessing).
-	if uds, err := p.qb.GetUds(); err == nil {
-		if sid := pickWorkingSession(uds, sessionsFromDownloadCenter()); sid != "" {
-			p.setSid(sid)
-			return nil
-		}
+	// Do not hammer qBittorrent: a failed refresh backs off for a while, which
+	// also keeps us clear of its failed-login ban.
+	if wait := time.Until(p.sidBackoff); wait > 0 {
+		return fmt.Errorf("session refresh is backing off after a failure (%.0fs left)", wait.Seconds())
 	}
-
-	data := url.Values{}
-	data.Set("username", "admin")
-	if password, err := p.qb.GetPassword(); err != nil {
-		return fmt.Errorf("get password: %w", err)
-	} else {
-		data.Set("password", password)
-	}
-
-	resp, err := p.fetch("POST", "/api/v2/auth/login", strings.NewReader(data.Encode()), func(req *http.Request) {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	})
-	if err != nil {
-		return fmt.Errorf("login request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if err := p.updateSid(resp); err != nil {
-		return fmt.Errorf("update SID from cookies: %w", err)
+	if err := p.reloadSidLocked(); err != nil {
+		p.sidBackoff = time.Now().Add(60 * time.Second)
+		return fmt.Errorf("%w (next attempt in %.0fs)", err, 60.0)
 	}
 	return nil
 }
 
-func (p *FnosProxy) handlAuth(r *httputil.ProxyRequest) {
-	if strings.Contains(r.In.URL.Path, "/api/v2/auth/login") {
-		// update the login request body with correct password
-		io.Copy(io.Discard, r.In.Body)
-		outPassword, _ := p.qb.GetPassword()
-		body := fmt.Appendf(nil, "username=admin&password=%s", outPassword)
-		r.Out.Header.Set("Content-Length", fmt.Sprintf("%d", len(body)))
-		r.Out.ContentLength = int64(len(body))
-		r.Out.Body = io.NopCloser(bytes.NewBuffer(body))
+func (p *FnosProxy) reloadSidLocked() error {
+	// Only reuse the session the download center already authenticated. The
+	// upstream password is masked in the process arguments and qBittorrent bans
+	// clients that keep guessing it, so there is no password fallback at all.
+	uds, err := p.qb.GetUds()
+	if err != nil {
+		return fmt.Errorf("get socket path: %w", err)
 	}
+	if sid := pickWorkingSession(uds, sessionsFromDownloadCenter()); sid != "" {
+		p.setSid(sid)
+		return nil
+	}
+	return fmt.Errorf("no usable SID in the download center memory")
 }
 
 func (p *FnosProxy) ErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
@@ -356,7 +336,6 @@ func (p *FnosProxy) Rewrite(r *httputil.ProxyRequest) {
 			Value: sid,
 		})
 	}
-	p.handlAuth(r)
 }
 
 func (p *FnosProxy) ModifyResponse(resp *http.Response) error {
