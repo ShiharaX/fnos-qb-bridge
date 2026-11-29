@@ -2,6 +2,9 @@ services:
   fnos-qb-bridge:
     image: ghcr.io/shiharax/fnos-qb-bridge:latest
     container_name: fnos-qb-bridge
+    # unless-stopped 会被 fnOS 的关机流程标记成手动停止，NAS 重启后不再拉起；
+    # always 才能在系统重启后自动恢复。
+    restart: always
     pid: 'host'
     # 新版 fnOS 会把 --webui-password 脱敏成 ********，真实密码只存在于
     # dlcenter 进程内存里，需要 SYS_PTRACE 才能读取 /proc/<pid>/mem。
