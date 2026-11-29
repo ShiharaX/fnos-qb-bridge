@@ -64,7 +64,7 @@ proxy running on 127.0.0.1:8080
 代理按 qBittorrent WebUI 的方式做登录：
 
 ```bash
-$ BRIDGE_USER=moviepilot BRIDGE_PASS=secret123 ./fnos-qb-bridge --bind 0.0.0.0
+$ BRIDGE_USER=<user> BRIDGE_PASS=<password> ./fnos-qb-bridge --bind 0.0.0.0
 ```
 
 - `POST /api/v2/auth/login` 校验用户名/密码，成功回 `Ok.` 并设置 `SID` cookie，失败回 `Fails.`；
