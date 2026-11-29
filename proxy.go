@@ -195,7 +195,11 @@ func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				_, err := r.Cookie("SID")
 				fmt.Printf("deny %s %s cookie=%v ua=%q\n", r.Method, r.URL.Path, err == nil, r.Header.Get("User-Agent"))
 			}
+			// Match qBittorrent byte for byte so clients that inspect the body
+			// behave the same way against the bridge as against qB directly.
+			w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
 			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, "Forbidden")
 			return
 		}
 	}
@@ -266,6 +270,7 @@ func (p *FnosProxy) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *FnosProxy) handleLogin(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
 	if err := r.ParseForm(); err != nil {
 		fmt.Fprint(w, "Fails.")
 		return
