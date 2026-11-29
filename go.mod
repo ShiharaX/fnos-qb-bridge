@@ -1,4 +1,4 @@
-module fnos-qb-proxy
+module github.com/ShiharaX/fnos-qb-bridge
 
 go 1.22.0
 

@@ -1,10 +1,15 @@
-# fnos-qb-proxy
+# fnos-qb-bridge
 
 ## What is it?
 
 fnOS 中自带了一个下载器（基于 qBittorrent 和 Aria2），但默认关闭了 WebUI，且采用动态密码。这使得我们无法在外部连接 fnOS 中的 qBittorrent（e.g. 接入 MoviePilot 或 NasTools 等）
 
-该项目是一个简单的代理，能绕过这些限制，提供在外部访问 fnOS 的 qBittorrent 的能力同时不影响 fnOS 自身的下载器运行
+这是 [xxxuuu/fnos-qb-proxy](https://github.com/xxxuuu/fnos-qb-proxy) 的分支，保留原项目思路，做了几处更贴近“只给自己用”的改动：
+
+- **不再有密码参数**：新版 fnOS 已把 `--webui-password` 脱敏，密码只从 `dlcenter` 内存里取，客户端登录框随便填都能进；
+- **默认只监听回环**：`--bind` 默认 `127.0.0.1`，需要给容器/局域网用时显式指定；
+- **容器开箱即用**：compose 里带齐 `pid: host`、`SYS_PTRACE`、`apparmor=unconfined`；
+- 内存里同时存在多代密码时逐个试登录，并缓存 60 秒，下载中心重启后自动恢复。
 
 ## 新版 fnOS 的密码脱敏
 
@@ -19,35 +24,36 @@ fnOS 中自带了一个下载器（基于 qBittorrent 和 Aria2），但默认�
 
 ### Manual Install
 
-下载 binary 到 fnOS 节点上
+在任意一台有 Go 的机器上交叉编译，然后拷到 fnOS 上：
 
 ```bash
-$ wget https://github.com/xxxuuu/fnos-qb-proxy/releases/download/v0.1.0/fnos-qb-proxy_linux-amd64 -O fnos-qb-proxy
-$ chmod +x fnos-qb-proxy
+$ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o fnos-qb-bridge .
+$ scp fnos-qb-bridge nas:/tmp/
 ```
 
 ```bash
-$ fnos-qb-proxy -h
+$ fnos-qb-bridge -h
 NAME:
-   fnos-qb-proxy - fnos-qb-proxy is a proxy for qBittorrent in fnOS
+   fnos-qb-bridge - fnos-qb-bridge is a proxy for qBittorrent in fnOS
 
 USAGE:
-   fnos-qb-proxy [global options] command [command options]
+   fnos-qb-bridge [global options] command [command options]
 
 COMMANDS:
    help, h  Shows a list of commands or help for one command
 
 GLOBAL OPTIONS:
+   --bind value                address to listen on, defaults to loopback (default: "127.0.0.1")
    --debug, -d                 (default: false)
    --port value                proxy running port (default: 8080)
    --help, -h                  show help
 ```
 
-运行后，访问 `http://{host}:8080` 即可进入 qBittorrent WebUI，无需输入正确密码（登录请求会被替换成从 dlcenter 内存里取到的真实凭据）；`--port` 修改运行端口
+运行后访问 `http://127.0.0.1:8080` 即可进入 qBittorrent WebUI，无需输入正确密码（登录请求会被替换成从 dlcenter 内存里取到的真实凭据）。默认只监听回环，需要局域网访问时加 `--bind 0.0.0.0`（注意此时没有额外认证）。
 
 ```bash
-$ ./fnos-qb-proxy
-proxy running on port 8080
+$ ./fnos-qb-bridge
+proxy running on 127.0.0.1:8080
 ```
 
 ### Configure Systemd Service
@@ -57,10 +63,10 @@ proxy running on port 8080
 移动 binary 到 `/usr/bin`
 
 ```bash
-$ sudo mv fnos-qb-proxy /usr/bin/
+$ sudo mv fnos-qb-bridge /usr/bin/
 ```
 
-将以下配置写入到 `/etc/systemd/system/fnos-qb-proxy.service`，可自行修改命令参数
+将以下配置写入到 `/etc/systemd/system/fnos-qb-bridge.service`，可自行修改命令参数
 
 ```
 [Unit]
@@ -68,7 +74,7 @@ Description=fnOS qBittorrent Proxy Service
 Before=dlcenter.service
 
 [Service]
-ExecStart=/usr/bin/fnos-qb-proxy
+ExecStart=/usr/bin/fnos-qb-bridge
 Restart=always
 
 [Install]
@@ -79,25 +85,25 @@ WantedBy=multi-user.target
 
 ```bash
 $ sudo systemctl daemon-reload
-$ sudo systemctl enable --now fnos-qb-proxy
+$ sudo systemctl enable --now fnos-qb-bridge
 ```
 
 查看服务状态，成功运行
 
 ```bash
-$ sudo systemctl status fnos-qb-proxy
-● fnos-qb-proxy.service - fnOS qBittorrent Proxy Service
-     Loaded: loaded (/etc/systemd/system/fnos-qb-proxy.service; enabled; preset: enabled)
+$ sudo systemctl status fnos-qb-bridge
+● fnos-qb-bridge.service - fnOS qBittorrent Proxy Service
+     Loaded: loaded (/etc/systemd/system/fnos-qb-bridge.service; enabled; preset: enabled)
      Active: active (running) since Mon 2024-10-21 23:09:34 CST; 4s ago
-   Main PID: 1801543 (fnos-qb-proxy)
+   Main PID: 1801543 (fnos-qb-bridge)
       Tasks: 6 (limit: 9495)
      Memory: 6.0M
         CPU: 122ms
-     CGroup: /system.slice/fnos-qb-proxy.service
-             └─1801543 /usr/bin/fnos-qb-proxy
+     CGroup: /system.slice/fnos-qb-bridge.service
+             └─1801543 /usr/bin/fnos-qb-bridge
 
-Oct 21 23:09:34 fnOS systemd[1]: Started fnos-qb-proxy.service - fnOS qBittorrent Proxy Service.
-Oct 21 23:09:34 fnOS fnos-qb-proxy[1801543]: proxy running on port 8080
+Oct 21 23:09:34 fnOS systemd[1]: Started fnos-qb-bridge.service - fnOS qBittorrent Proxy Service.
+Oct 21 23:09:34 fnOS fnos-qb-bridge[1801543]: proxy running on 127.0.0.1:8080
 ```
 
 ### Docker 部署

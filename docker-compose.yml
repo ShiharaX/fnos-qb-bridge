@@ -1,7 +1,7 @@
 services:
-  fnos-qbit-proxy:
-    image: ghcr.io/xxxuuu/fnos-qb-proxy:latest
-    container_name: fnOS-qBit-Proxy
+  fnos-qb-bridge:
+    image: ghcr.io/shiharax/fnos-qb-bridge:latest
+    container_name: fnos-qb-bridge
     pid: 'host'
     # 新版 fnOS 会把 --webui-password 脱敏成 ********，真实密码只存在于
     # dlcenter 进程内存里，需要 SYS_PTRACE 才能读取 /proc/<pid>/mem。
@@ -16,7 +16,7 @@ services:
     ports:
       # 给 MoviePilot 等容器使用时改成 '172.20.0.1:8086:8086'（宿主机 docker 网桥网关），
       # 容器内的 127.0.0.1 指向它自己，连不到宿主机。
-      - '7777:8086'
+      - '127.0.0.1:8080:8086'
     volumes:
       - /home:/home:ro
       - /usr/trim/var/downloadcenter:/usr/trim/var/downloadcenter:ro

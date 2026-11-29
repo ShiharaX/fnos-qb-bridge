@@ -11,10 +11,12 @@ import (
 
 func proxyCmd(ctx *cli.Context) error {
 	debug := ctx.Bool("debug")
+	bind := ctx.String("bind")
 	port := ctx.Int("port")
 	proxy := NewFnosProxy(debug, port)
-	fmt.Printf("proxy running on port %d\n", port)
-	err := http.ListenAndServe(fmt.Sprintf(":%d", port), proxy)
+	addr := fmt.Sprintf("%s:%d", bind, port)
+	fmt.Printf("proxy running on %s\n", addr)
+	err := http.ListenAndServe(addr, proxy)
 	if err != nil {
 		return fmt.Errorf("listen and serve: %w", err)
 	}
@@ -23,10 +25,15 @@ func proxyCmd(ctx *cli.Context) error {
 
 func main() {
 	app := &cli.App{
-		Name:   "fnos-qb-proxy",
-		Usage:  "fnos-qb-proxy is a proxy for qBittorrent in fnOS",
+		Name:   "fnos-qb-bridge",
+		Usage:  "fnos-qb-bridge proxies the fnOS download center qBittorrent WebUI over its unix socket",
 		Action: proxyCmd,
 		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:  "bind",
+				Usage: "address to listen on, defaults to loopback",
+				Value: "127.0.0.1",
+			},
 			&cli.BoolFlag{
 				Name:    "debug",
 				Aliases: []string{"d"},

@@ -2,7 +2,7 @@
 
 ## 镜像
 
-镜像发布在 [ghcr.io/xxxuuu/fnos-qb-proxy](https://github.com/xxxuuu/fnos-qb-proxy/pkgs/container/fnos-qb-proxy)，可用标签示例：
+镜像发布在 [ghcr.io/xxxuuu/fnos-qb-bridge](https://github.com/xxxuuu/fnos-qb-bridge/pkgs/container/fnos-qb-bridge)，可用标签示例：
 
 | 标签 | 说明 |
 | --------------------------------- | ------------------ |
@@ -40,7 +40,7 @@
 
 ```bash
 docker run -d \
-  --name fnOS-qBit-Proxy \
+  --name fnos-qb-bridge \
   --pid host \
   --cap-add SYS_PTRACE \
   --security-opt apparmor=unconfined \
@@ -48,20 +48,20 @@ docker run -d \
   -p 7777:8086 \
   -v /home:/home:ro \
   -v /usr/trim/var/downloadcenter:/usr/trim/var/downloadcenter:ro \
-  ghcr.io/xxxuuu/fnos-qb-proxy:latest
+  ghcr.io/xxxuuu/fnos-qb-bridge:latest
 ```
 
 | 参数 | 说明 |
 | --- | --- |
 | `-d` | 后台运行容器 |
-| `--name fnOS-qBit-Proxy` | 容器名称 |
+| `--name fnos-qb-bridge` | 容器名称 |
 | `--pid host` | 见[部署要求](#部署要求) |
 | `--cap-add SYS_PTRACE` / `--security-opt apparmor=unconfined` | 读取 `dlcenter` 内存取密码，见[部署要求](#部署要求) |
 | `-v /home:/home:ro` | 只读挂载旧版 fnOS 的 UDS 所在目录 |
 | `-v /usr/trim/var/downloadcenter:/usr/trim/var/downloadcenter:ro` | 只读挂载较新版本 fnOS 的 UDS 所在目录 |
 | `-e PORT=8086` | 见[配置说明](#配置说明) |
 | `-p 7777:8086` | 端口映射（宿主机:容器），见[配置说明](#配置说明) |
-| `ghcr.io/xxxuuu/fnos-qb-proxy:latest` | 镜像地址与标签，可改为 `v1.0.0` 等固定版本 |
+| `ghcr.io/xxxuuu/fnos-qb-bridge:latest` | 镜像地址与标签，可改为 `v1.0.0` 等固定版本 |
 
 ## 配置说明
 
@@ -70,18 +70,18 @@ docker run -d \
 | 容器内监听端口 | 环境变量 `PORT` | `8086` | 一般无需修改 |
 | 宿主机端口 | 端口映射左侧 | `7777` | 修改后访问 `http://{host}:{端口}` |
 
-Compose 部署时按需修改 YAML 中的 `'7777:8086'` 端口映射即可。代理不提供密码配置，始终从 `dlcenter` 内存读取当前 WebUI 密码。
+Compose 部署时按需修改 YAML 中的 `'127.0.0.1:8080:8086'` 端口映射即可。代理不提供密码配置，始终从 `dlcenter` 内存读取当前 WebUI 密码。
 
 ## 验证与排查
 
-部署完成后访问 `http://{host}:7777`，能看到 qBittorrent WebUI 即成功，登录框里随便填也能进（代理会把登录请求替换成真实凭据）。
+部署完成后访问 `http://127.0.0.1:8080`，能看到 qBittorrent WebUI 即成功，登录框里随便填也能进（代理会把登录请求替换成真实凭据）。
 
 若页面返回 `Proxy Error`，或日志中出现以下错误，可按对应方式排查：
 
 | 错误信息 | 原因与处理 |
 | --- | --- |
 | `qbt.sock: connect: no such file or directory`（宿主机上 sock 存在） | UDS 所在目录未挂载进容器（如 fnOS 升级后 socket 移到了 `/usr/trim/var/downloadcenter` 但未挂载该目录），检查两处 `-v` 挂载 |
-| `qbt.sock: connect: no such file or directory`（宿主机上 sock 也不存在） | fnOS 下载中心（`dlcenter`）在一段时间无人使用后会自动停止，qBittorrent 以 `--stop-with-process` 跟随其退出，sock 随之消失。重新打开下载中心即可恢复；在 WebUI 中保留几个始终做种的 BT 任务可保活，详见 [issue #14](https://github.com/xxxuuu/fnos-qb-proxy/issues/14) |
+| `qbt.sock: connect: no such file or directory`（宿主机上 sock 也不存在） | fnOS 下载中心（`dlcenter`）在一段时间无人使用后会自动停止，qBittorrent 以 `--stop-with-process` 跟随其退出，sock 随之消失。重新打开下载中心即可恢复；在 WebUI 中保留几个始终做种的 BT 任务可保活，详见 [issue #14](https://github.com/xxxuuu/fnos-qb-bridge/issues/14) |
 | `qbittorrent-nox process not found` | 宿主机上 fnOS 下载器未运行（或已自动退出，同上），或容器未配置 `--pid host` |
 | `permission denied` 读 `/proc/<pid>/maps`，`dmesg` 里有 `apparmor="DENIED" operation="ptrace"` | 未关闭 AppArmor，加 `--security-opt apparmor=unconfined`（或 `security_opt: [apparmor=unconfined]`） |
 | 登录始终 `Fails.` / `/api/v2/app/version` 返回 403 | 读不到 `dlcenter` 内存：检查 `--pid host`、`SYS_PTRACE`、`apparmor=unconfined` 是否都配了 |
@@ -91,13 +91,13 @@ Compose 部署时按需修改 YAML 中的 `'7777:8086'` 端口映射即可。代
 在有 Docker 环境的机器上 clone 项目，运行：
 
 ```bash
-docker build -t fnos-qb-proxy .
+docker build -t fnos-qb-bridge .
 ```
 
 若通过 Docker Compose 部署，可在 [docker-compose.yml](./docker-compose.yml) 中将 `image` 改为本地构建：
 
 ```diff
--    image: ghcr.io/xxxuuu/fnos-qb-proxy:latest
+-    image: ghcr.io/xxxuuu/fnos-qb-bridge:latest
 +    build:
 +      context: .
 +      dockerfile: Dockerfile

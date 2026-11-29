@@ -8,8 +8,8 @@ RUN go mod download && go mod verify
 
 COPY . .
 
-RUN CGO_ENABLED=0 go build -o fnos-qb-proxy
-RUN chmod +x fnos-qb-proxy
+RUN CGO_ENABLED=0 go build -o fnos-qb-bridge
+RUN chmod +x fnos-qb-bridge
 
 FROM alpine:latest
 
@@ -17,6 +17,6 @@ ENV LANG=C.UTF-8 \
     PORT=8086
 
 WORKDIR /app
-COPY --from=builder /app/fnos-qb-proxy /usr/local/bin/fnos-qb-proxy
+COPY --from=builder /app/fnos-qb-bridge /usr/local/bin/fnos-qb-bridge
 
-ENTRYPOINT ["sh", "-c", "exec fnos-qb-proxy --port \"$PORT\" \"$@\"", "--"]
+ENTRYPOINT ["sh", "-c", "exec fnos-qb-bridge --port \"$PORT\" \"$@\"", "--"]
