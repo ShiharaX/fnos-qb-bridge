@@ -28,7 +28,7 @@ type authState struct {
 	sids map[string]time.Time
 }
 
-const sessionTTL = 7 * 24 * time.Hour
+const sessionTTL = 24 * time.Hour
 
 func newAuth(user, pass string) *authState {
 	return &authState{user: user, pass: pass, sids: map[string]time.Time{}}
@@ -49,10 +49,16 @@ func (a *authState) newSid() string {
 }
 
 func (a *authState) validSid(sid string) bool {
-	a.mu.RLock()
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	exp, ok := a.sids[sid]
-	a.mu.RUnlock()
-	return ok && time.Now().Before(exp)
+	if !ok || time.Now().After(exp) {
+		delete(a.sids, sid)
+		return false
+	}
+	// sliding expiry: an active client never has to log in again
+	a.sids[sid] = time.Now().Add(sessionTTL)
+	return true
 }
 
 func (a *authState) authorized(r *http.Request) bool {
@@ -169,8 +175,6 @@ func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case r.URL.Path == "/api/v2/auth/logout":
 			w.WriteHeader(http.StatusOK)
 			return
-		case openPath(r.URL.Path):
-			// health checks are readable without credentials
 		case !p.auth.authorized(r):
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -180,14 +184,6 @@ func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.debugf("ensure sid: %v\n", err)
 	}
 	p.ReverseProxy.ServeHTTP(w, r)
-}
-
-func openPath(path string) bool {
-	switch path {
-	case "/api/v2/app/version", "/api/v2/app/webapiVersion", "/api/v2/app/buildInfo", "/api/v2/transfer/info":
-		return true
-	}
-	return false
 }
 
 func (p *FnosProxy) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -201,7 +197,7 @@ func (p *FnosProxy) handleLogin(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "Fails.")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "SID", Value: p.auth.newSid(), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: "SID", Value: p.auth.newSid(), Path: "/", HttpOnly: true, MaxAge: int(sessionTTL.Seconds()), SameSite: http.SameSiteLaxMode})
 	fmt.Fprint(w, "Ok.")
 }
 
