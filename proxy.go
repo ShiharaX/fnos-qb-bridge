@@ -175,7 +175,14 @@ func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case r.URL.Path == "/api/v2/auth/logout":
 			p.handleLogout(w, r)
 			return
+		case r.Method == http.MethodGet && r.URL.Path == "/" && !p.auth.authorized(r):
+			writeLoginPage(w)
+			return
 		case !p.auth.authorized(r) && requiresAuth(r):
+			if p.debug {
+				_, err := r.Cookie("SID")
+				fmt.Printf("deny %s %s cookie=%v ua=%q\n", r.Method, r.URL.Path, err == nil, r.Header.Get("User-Agent"))
+			}
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -184,6 +191,45 @@ func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.debugf("ensure sid: %v\n", err)
 	}
 	p.ReverseProxy.ServeHTTP(w, r)
+}
+
+const loginPage = `<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>qBittorrent 登录</title>
+<style>
+body{margin:0;background:#1c1c1e;color:#eee;font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}
+form{background:#26262a;padding:28px 26px;border-radius:10px;width:300px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+h1{font-size:16px;margin:0 0 18px;font-weight:600}
+label{display:block;font-size:12px;color:#9a9aa0;margin:12px 0 4px}
+input{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:6px;border:1px solid #3a3a40;background:#1c1c1e;color:#eee;font-size:14px}
+button{margin-top:20px;width:100%;padding:10px;border:0;border-radius:6px;background:#3b82f6;color:#fff;font-size:14px;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+#msg{margin-top:12px;font-size:12px;color:#f87171;min-height:16px}
+</style></head><body>
+<form id="f"><h1>qBittorrent 登录</h1>
+<label for="u">用户名</label><input id="u" name="username" autocomplete="username" autofocus>
+<label for="p">密码</label><input id="p" name="password" type="password" autocomplete="current-password">
+<button id="b" type="submit">登录</button><div id="msg"></div></form>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = document.getElementById('b'), msg = document.getElementById('msg');
+  b.disabled = true; msg.textContent = '';
+  try {
+    const body = new URLSearchParams({username: document.getElementById('u').value, password: document.getElementById('p').value});
+    const r = await fetch('/api/v2/auth/login', {method: 'POST', body, credentials: 'same-origin'});
+    const t = (await r.text()).trim();
+    if (t === 'Ok.') { location.replace('/'); return; }
+    msg.textContent = '用户名或密码错误';
+  } catch (err) { msg.textContent = '请求失败：' + err; }
+  b.disabled = false;
+});
+</script></body></html>`
+
+func writeLoginPage(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprint(w, loginPage)
 }
 
 // requiresAuth mirrors qBittorrent: the WebUI shell (login page, css/js/images)
