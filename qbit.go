@@ -27,10 +27,12 @@ const passwordTTL = 60 * time.Second
 var webuiPasswordRe = regexp.MustCompile(`username=admin&password=([^\x00-\x20&]{1,64})`)
 
 type Qbit struct {
-	password    string
-	passwords   []string
-	uds         string
-	refreshedAt time.Time
+	password     string
+	lastGood     string
+	passwords    []string
+	uds          string
+	refreshedAt  time.Time
+	backoffUntil time.Time
 }
 
 func NewQbit() *Qbit {
@@ -95,9 +97,34 @@ func (q *Qbit) refresh() error {
 		return nil
 	}
 
-	// Several values may be present in memory (old and current ones), keep the
-	// first password the server actually accepts.
-	q.password = pickWorkingPassword(uds, candidates)
+	// The download center keeps every password it ever generated in memory and
+	// the one that was written last is not at a predictable address, so there is
+	// no way to pick it without asking the server. Probe the password that
+	// worked last time first, then the rest; stop early to avoid tripping
+	// qBittorrent's failed-login ban.
+	ordered := make([]string, 0, len(candidates))
+	if q.lastGood != "" {
+		ordered = append(ordered, q.lastGood)
+	}
+	for _, c := range candidates {
+		if c != q.lastGood {
+			ordered = append(ordered, c)
+		}
+	}
+
+	if time.Now().Before(q.backoffUntil) && q.lastGood != "" {
+		q.password = q.lastGood
+		q.refreshedAt = time.Now()
+		return nil
+	}
+
+	got := pickWorkingPassword(uds, ordered)
+	if got == "" {
+		q.backoffUntil = time.Now().Add(30 * time.Second)
+		return fmt.Errorf("no candidate password was accepted by qBittorrent")
+	}
+	q.password = got
+	q.lastGood = got
 	q.refreshedAt = time.Now()
 	return nil
 }
@@ -218,7 +245,7 @@ func pickWorkingPassword(uds string, candidates []string) string {
 			return pw
 		}
 	}
-	return candidates[0]
+	return ""
 }
 
 func loginOnce(uds string, password string) error {
