@@ -14,8 +14,9 @@ services:
       - apparmor=unconfined
     network_mode: 'bridge'
     environment:
-      BRIDGE_USER: moviepilot
-      BRIDGE_PASS: change-me
+      # 默认 admin/admin，需要改就取消注释并填自己的值
+      # BRIDGE_USER: admin
+      # BRIDGE_PASS: admin
     ports:
       # 给 MoviePilot 等容器使用时改成 '172.20.0.1:8080:8080'（宿主机 docker 网桥网关），
       # 容器内的 127.0.0.1 指向它自己，连不到宿主机。

@@ -47,13 +47,13 @@ func main() {
 			&cli.StringFlag{
 				Name:    "user",
 				Usage:   "WebUI login user, defaults to $BRIDGE_USER",
-				Value:   "moviepilot",
+				Value:   "admin",
 				EnvVars: []string{"BRIDGE_USER"},
 			},
 			&cli.StringFlag{
 				Name:    "pass",
-				Usage:   "WebUI login password, empty disables the login gate",
-				Value:   "",
+				Usage:   "WebUI login password, defaults to $BRIDGE_PASS, empty disables the login gate",
+				Value:   "admin",
 				EnvVars: []string{"BRIDGE_PASS"},
 			},
 			&cli.IntFlag{
