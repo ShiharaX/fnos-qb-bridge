@@ -176,9 +176,10 @@ func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.handleLogout(w, r)
 			return
 		case r.Method == http.MethodGet && r.URL.Path == "/" && !p.auth.authorized(r):
-			writeLoginPage(w)
+			// let qBittorrent serve its own login page: forward without our upstream SID
+			p.ReverseProxy.ServeHTTP(w, withSkipSID(r))
 			return
-		case !p.auth.authorized(r) && r.URL.Path != "/api/v2/auth/login":
+		case !p.auth.authorized(r) && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/v2/auth/login":
 			if p.debug {
 				_, err := r.Cookie("SID")
 				fmt.Printf("deny %s %s cookie=%v ua=%q\n", r.Method, r.URL.Path, err == nil, r.Header.Get("User-Agent"))
@@ -310,6 +311,17 @@ func (p *FnosProxy) ErrorHandler(w http.ResponseWriter, r *http.Request, err err
 	fmt.Fprintf(w, "<h1>Proxy Error</h1><p>%v</p>", err)
 }
 
+type skipSIDKey struct{}
+
+func withSkipSID(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), skipSIDKey{}, true))
+}
+
+func skipSID(r *http.Request) bool {
+	v, _ := r.Context().Value(skipSIDKey{}).(bool)
+	return v
+}
+
 func (p *FnosProxy) Rewrite(r *httputil.ProxyRequest) {
 	p.debugf("request: %v\n", r.In.URL.Path)
 	r.Out.URL.Scheme = "http"
@@ -317,7 +329,9 @@ func (p *FnosProxy) Rewrite(r *httputil.ProxyRequest) {
 	r.Out.Host = "unix"
 	r.Out.Header.Del("Referer")
 	r.Out.Header.Del("Origin")
-	if sid := p.getSid(); sid != "" {
+	if skipSID(r.In) {
+		r.Out.Header.Del("Cookie")
+	} else if sid := p.getSid(); sid != "" {
 		r.Out.Header.Del("Cookie")
 		r.Out.AddCookie(&http.Cookie{
 			Name:  "SID",
@@ -333,6 +347,10 @@ func (p *FnosProxy) ModifyResponse(resp *http.Response) error {
 
 	contentType := resp.Header.Get("Content-Type")
 	isHtml := strings.Contains(contentType, "text/html")
+
+	if resp.Request != nil && skipSID(resp.Request) {
+		return nil
+	}
 
 	// for any non-HTML response with 403 status, reload SID
 	if resp.StatusCode == http.StatusForbidden && !isHtml {
