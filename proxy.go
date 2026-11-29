@@ -87,7 +87,8 @@ type FnosProxy struct {
 	auth  *authState
 
 	mu  sync.RWMutex
-	sid string
+	sid   string
+	sidMu sync.Mutex
 }
 
 func NewFnosProxy(debug bool, port int, user, pass string) *FnosProxy {
@@ -108,8 +109,9 @@ func NewFnosProxy(debug bool, port int, user, pass string) *FnosProxy {
 		auth:  newAuth(user, pass),
 	}
 
+	retry := &retryTransport{p: p, base: transport}
 	p.ReverseProxy = &httputil.ReverseProxy{
-		Transport:      transport,
+		Transport:      retry,
 		Rewrite:        p.Rewrite,
 		ModifyResponse: p.ModifyResponse,
 		ErrorHandler:   p.ErrorHandler,
@@ -279,6 +281,12 @@ func (p *FnosProxy) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *FnosProxy) reloadSid() error {
+	p.sidMu.Lock()
+	defer p.sidMu.Unlock()
+	return p.reloadSidLocked()
+}
+
+func (p *FnosProxy) reloadSidLocked() error {
 	// Prefer a session the download center already authenticated: it avoids a
 	// login attempt (and the failed-login ban that comes with guessing).
 	if uds, err := p.qb.GetUds(); err == nil {
@@ -355,9 +363,11 @@ func (p *FnosProxy) ModifyResponse(resp *http.Response) error {
 	p.debugf("modify %s status=%d ct=%q aes=%q\n", resp.Request.URL.Path, resp.StatusCode, contentType,
 		strings.Join(resp.Header.Values("Accept-Encoding"), ","))
 
-	// for any non-HTML response with 403 status, reload SID
+	// A 403 on an API call means the upstream session went away. The retrying
+	// transport already refreshed and replayed the request, so only log it.
 	if resp.StatusCode == http.StatusForbidden && !isHtml {
-		return p.reloadSid()
+		p.debugf("upstream rejected %s with 403\n", resp.Request.URL.Path)
+		return nil
 	}
 
 	// Check if response is HTML with login form
@@ -447,4 +457,33 @@ func restoreBody(resp *http.Response, body []byte) {
 func hasLoginForm(body []byte) bool {
 	match, _ := regexp.MatchString(`<form[^>]+id=["']loginform["']`, string(body))
 	return match
+}
+
+// retryTransport refreshes the upstream session when qBittorrent rejects it and
+// replays the request once, so a rotated SID is invisible to the browser.
+type retryTransport struct {
+	p    *FnosProxy
+	base http.RoundTripper
+}
+
+func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(req)
+	if err != nil || resp.StatusCode != http.StatusForbidden {
+		return resp, err
+	}
+	if !strings.HasPrefix(req.URL.Path, "/api/") || req.URL.Path == "/api/v2/auth/login" {
+		return resp, err
+	}
+
+	if refreshErr := t.p.reloadSid(); refreshErr != nil {
+		t.p.debugf("retry: refresh session failed: %v\n", refreshErr)
+		return resp, nil
+	}
+
+	resp.Body.Close()
+	retryReq := req.Clone(req.Context())
+	retryReq.Header.Del("Cookie")
+	retryReq.AddCookie(&http.Cookie{Name: "SID", Value: t.p.getSid()})
+	t.p.debugf("retry %s with refreshed session\n", req.URL.Path)
+	return t.base.RoundTrip(retryReq)
 }
