@@ -175,7 +175,7 @@ func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case r.URL.Path == "/api/v2/auth/logout":
 			w.WriteHeader(http.StatusOK)
 			return
-		case !p.auth.authorized(r):
+		case !p.auth.authorized(r) && requiresAuth(r):
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -184,6 +184,15 @@ func (p *FnosProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.debugf("ensure sid: %v\n", err)
 	}
 	p.ReverseProxy.ServeHTTP(w, r)
+}
+
+// requiresAuth mirrors qBittorrent: the WebUI shell (login page, css/js/images)
+// is served anonymously, every /api endpoint needs a session.
+func requiresAuth(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return true
+	}
+	return strings.HasPrefix(r.URL.Path, "/api/")
 }
 
 func (p *FnosProxy) handleLogin(w http.ResponseWriter, r *http.Request) {
